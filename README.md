@@ -37,17 +37,6 @@ python3 server.py --open        # Windows 也可以直接双击 start.bat
 
 数据在别处就用 `ANTIGRAVITY_DATA_DIRS` 指定（Windows 用 `;` 分隔，macOS/Linux 用 `:`），设了会替换默认目录。会话标题读自 `conversation_summaries.db`，读不到则回退首条提问。
 
-## 费用
-
-按 Gemini Developer API 牌价估算，美元/百万 Token：
-
-| 模型 | 输入 | 缓存读取 | 输出 |
-| --- | --- | --- | --- |
-| 名字含 `flash` | 0.75 | 0.075 | 3.75 |
-| 其余（`hydrogen` / `pro` 等） | 1.50 | 0.075 | 7.50 |
-
-人民币按 7.10 折算。改价改 `server.py` 里的 `PRICING_TIERS`，改汇率改 `USD_TO_CNY`。不含缓存存储费、免费额度与折扣，所以是估算。
-
 ## 接口
 
 | 路径 | 说明 |
