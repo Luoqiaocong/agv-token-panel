@@ -78,8 +78,8 @@ Antigravity 会把每次模型调用的 `input_tokens`、`cache_read_tokens`、`
 ## 快速开始
 
 ```bash
-git clone https://github.com/<your-name>/antigravity-token-panel.git
-cd antigravity-token-panel
+git clone https://github.com/Luoqiaocong/agv-token-panel.git
+cd agv-token-panel
 ```
 
 **Windows**：双击 `start.bat`（它会检查 Python、判断面板是否已在运行，然后带 `--open` 启动）。
