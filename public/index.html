@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f8f9fb" />
+  <link rel="icon" type="image/x-icon" href="/Google-Antigravity-Icon-Full-Color.ico" />
+  <title>Antigravity Token 监控 · 会话 Token 实时面板</title>
+  <link rel="stylesheet" href="/styles.css?v=2.2" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">AG</div>
+        <div class="brand-title-row">
+          <h1>Antigravity Token 监控</h1>
+          <button id="live-badge" class="live-badge" type="button" title="点击暂停或恢复实时监控">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="live-text">连接中…</span>
+          </button>
+          <span id="last-sync" class="sync-meta">等待同步</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="segmented" role="group" aria-label="时间范围筛选">
+          <button type="button" data-range="all" aria-pressed="true">全部</button>
+          <button type="button" data-range="today" aria-pressed="false">今天</button>
+          <button type="button" data-range="7d" aria-pressed="false">近 7 天</button>
+          <button type="button" data-range="30d" aria-pressed="false">近 30 天</button>
+        </div>
+
+        <label class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.2-3.2"></path>
+          </svg>
+          <input id="search-input" class="search-input" type="search" placeholder="搜索标题 / ID / 模型" aria-label="搜索对话" />
+        </label>
+
+        <button id="follow-latest-btn" class="btn btn-icon-toggle active" type="button" aria-pressed="true" title="自动高亮最新活跃的对话">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		  <path d="M5 3h14"></path>
+		  <path d="m18 13-6-6-6 6"></path>
+		  <path d="M12 7v14"></path>
+		</svg>
+          <span>跟随</span>
+          <i class="status-pip" aria-hidden="true"></i>
+        </button>
+
+        <button id="refresh-btn" class="btn btn-primary" type="button" title="立即向后端请求最新汇总">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 11a8 8 0 1 0-2.3 6"></path>
+            <path d="M20 5v6h-6"></path>
+          </svg>
+          <span>刷新</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="app">
+    <section class="kpi-matrix" aria-label="核心指标总览">
+      <article class="kpi-cell is-cost" title="按 Gemini 官方定价估算；缓存读取按缓存输入价计费，不含免费额度">
+        <div class="kpi-label">
+          <span>预计总费用</span>
+          <span id="scope-label" class="scope-tag">全部</span>
+        </div>
+        <div class="kpi-value-row">
+          <div class="kpi-value" id="kpi-cost">≈ ¥0.00</div>
+          <span class="kpi-inline-badge" id="kpi-avg-step-cost">均价 ¥0.00 / 步</span>
+        </div>
+        <div class="kpi-sub">
+          <span id="kpi-cost-usd">$0.00</span>
+          <span>官方牌价折算</span>
+        </div>
+      </article>
+
+      <article class="kpi-cell">
+        <div class="kpi-label">
+          <span>累计总 Token</span>
+        </div>
+        <div class="kpi-value" id="kpi-total">-</div>
+        <div>
+          <div class="stack-bar" aria-hidden="true">
+            <div id="bar-input" class="seg seg-input" style="width:0%"></div>
+            <div id="bar-cache" class="seg seg-cache" style="width:0%"></div>
+            <div id="bar-output" class="seg seg-output" style="width:0%"></div>
+          </div>
+          <div class="kpi-sub" style="margin-top:5px;">
+            <span id="kpi-conv-steps">0 对话 · 0 步</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="kpi-cell">
+        <div class="kpi-label">
+          <span class="kpi-label-left"><i class="semantic-dot" style="background:var(--data-input)"></i>新增输入</span>
+        </div>
+        <div class="kpi-value" id="kpi-input">-</div>
+        <div class="kpi-sub" id="kpi-input-pct">占总计 -</div>
+      </article>
+
+      <article class="kpi-cell">
+        <div class="kpi-label">
+          <span class="kpi-label-left"><i class="semantic-dot" style="background:var(--data-cache)"></i>缓存命中</span>
+        </div>
+        <div class="kpi-value" id="kpi-cache">-</div>
+        <div class="kpi-sub" id="kpi-cache-rate">命中率 -</div>
+      </article>
+
+      <article class="kpi-cell">
+        <div class="kpi-label">
+          <span class="kpi-label-left"><i class="semantic-dot" style="background:var(--data-output)"></i>模型输出</span>
+        </div>
+        <div class="kpi-value" id="kpi-output">-</div>
+        <div class="kpi-sub" id="kpi-output-pct">占总计 -</div>
+      </article>
+    </section>
+
+    <section class="panel" aria-label="消耗趋势分析">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <h2 class="panel-title">消耗趋势 <span id="trend-unit" class="unit-pill">按小时</span></h2>
+          <p class="panel-sub" id="trend-sub">等待加载时间序列数据…</p>
+        </div>
+
+        <div class="trend-tools">
+          <div class="mini-seg" role="group" aria-label="活跃时段折叠">
+            <button type="button" data-trend-trim="all" aria-pressed="true">全部时段</button>
+            <button type="button" data-trend-trim="active" aria-pressed="false">仅活跃</button>
+          </div>
+
+          <div class="mini-seg" role="group" aria-label="度量维度切换">
+            <button type="button" data-trend-metric="tokens" aria-pressed="true">按 Token</button>
+            <button type="button" data-trend-metric="cost" aria-pressed="false">按费用 (¥)</button>
+          </div>
+
+          <div class="mini-seg" role="group" aria-label="趋势显示方式">
+            <button type="button" data-trend-mode="per" aria-pressed="true">分时</button>
+            <button type="button" data-trend-mode="cum" aria-pressed="false">累计</button>
+          </div>
+
+          <div class="chart-legend" id="chart-legend" role="group" aria-label="趋势系列显隐">
+            <button type="button" class="legend-btn" data-series="input" aria-pressed="true" style="--c:#2563eb"><i aria-hidden="true"></i>新增输入</button>
+            <button type="button" class="legend-btn" data-series="cache" aria-pressed="true" style="--c:#059669"><i aria-hidden="true"></i>缓存命中</button>
+            <button type="button" class="legend-btn" data-series="output" aria-pressed="true" style="--c:#d97706"><i aria-hidden="true"></i>模型输出</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="models-inline" aria-label="按模型统计与筛选">
+        <span class="models-inline-label">模型过滤：</span>
+        <div id="models-list" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"></div>
+      </div>
+
+      <div class="chart-wrap">
+        <div id="trend-chart" class="trend-chart" role="img" aria-label="Token 与费用趋势折线图"></div>
+      </div>
+    </section>
+
+    <main>
+      <section class="panel" aria-label="所有对话明细">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 class="panel-title">
+              所有对话明细
+              <span id="list-count" class="unit-pill">0</span>
+            </h2>
+            <p class="panel-sub">点击表头排序 · 进度条代表单会话占当前列表总消耗比例</p>
+          </div>
+          <div class="panel-actions">
+            <button id="copy-summary-btn" class="btn" type="button" title="复制当前筛选范围的 Markdown 账单摘要">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span id="copy-summary-label">复制汇总</span>
+            </button>
+            <button id="export-list-btn" class="btn" type="button" title="导出当前列表为 CSV 文件">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>导出列表 CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="table-status" class="sr-only" role="status"></div>
+
+        <div class="table-region" role="region" aria-labelledby="conv-table-caption" tabindex="0">
+          <table id="conv-table">
+            <caption id="conv-table-caption">各会话累计 Token 消耗列表</caption>
+            <thead>
+              <tr>
+                <th scope="col" data-type="string">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>对话</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="string">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>主力模型</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>步数</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>新增输入</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>缓存命中</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>输出</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>命中率</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>总 Token / 占比</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number" aria-sort="descending">
+                  <button type="button" commandfor="conv-table" command="--sort">
+                    <span>最近活跃</span>
+                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
+                  </button>
+                </th>
+                <th scope="col" class="col-actions">操作</th>
+              </tr>
+            </thead>
+            <tbody id="conv-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="page-foot">
+      <span>本地只读 · 数据不出本机 / SSE 每秒推送</span>
+      <span id="foot-version">antigravity-token-panel</span>
+    </footer>
+  </div>
+
+  <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+
+  <script src="/app.js?v=2.2" defer></script>
+</body>
+</html>
