@@ -1,12 +1,21 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#f8f9fb" />
+  <meta name="theme-color" content="#0b0f17" />
   <link rel="icon" type="image/x-icon" href="/Google-Antigravity-Icon-Full-Color.ico" />
   <title>Antigravity Token 监控 · 会话 Token 实时面板</title>
-  <link rel="stylesheet" href="/styles.css?v=2.2" />
+  <script>
+    // Apply the saved theme before first paint (dark is the default).
+    try {
+      var saved = JSON.parse(localStorage.getItem('agv-panel-prefs') || '{}');
+      if (saved.theme === 'light' || saved.theme === 'dark') {
+        document.documentElement.dataset.theme = saved.theme;
+      }
+    } catch (e) { /* localStorage unavailable: keep dark default */ }
+  </script>
+  <link rel="stylesheet" href="/styles.css?v=2.2.0" />
 </head>
 <body>
   <header class="topbar">
@@ -36,17 +45,28 @@
             <circle cx="11" cy="11" r="7"></circle>
             <path d="m20 20-3.2-3.2"></path>
           </svg>
-          <input id="search-input" class="search-input" type="search" placeholder="搜索标题 / ID / 模型" aria-label="搜索对话" />
+          <input id="search-input" class="search-input" type="search" placeholder="搜索标题 / ID / 模型（/）" aria-label="搜索对话，按 / 聚焦，Esc 清除" />
         </label>
 
         <button id="follow-latest-btn" class="btn btn-icon-toggle active" type="button" aria-pressed="true" title="自动高亮最新活跃的对话">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-		  <path d="M5 3h14"></path>
-		  <path d="m18 13-6-6-6 6"></path>
-		  <path d="M12 7v14"></path>
-		</svg>
+            <path d="M5 3h14"></path>
+            <path d="m18 13-6-6-6 6"></path>
+            <path d="M12 7v14"></path>
+          </svg>
           <span>跟随</span>
           <i class="status-pip" aria-hidden="true"></i>
+        </button>
+
+        <button id="theme-btn" class="btn" type="button" aria-pressed="true" title="切换深色 / 浅色主题">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>
+          </svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+          </svg>
+          <span id="theme-label">深色</span>
         </button>
 
         <button id="refresh-btn" class="btn btn-primary" type="button" title="立即向后端请求最新汇总">
@@ -62,24 +82,10 @@
 
   <div class="app">
     <section class="kpi-matrix" aria-label="核心指标总览">
-      <article class="kpi-cell is-cost" title="按 Gemini 官方定价估算；缓存读取按缓存输入价计费，不含免费额度">
-        <div class="kpi-label">
-          <span>预计总费用</span>
-          <span id="scope-label" class="scope-tag">全部</span>
-        </div>
-        <div class="kpi-value-row">
-          <div class="kpi-value" id="kpi-cost">≈ ¥0.00</div>
-          <span class="kpi-inline-badge" id="kpi-avg-step-cost">均价 ¥0.00 / 步</span>
-        </div>
-        <div class="kpi-sub">
-          <span id="kpi-cost-usd">$0.00</span>
-          <span>官方牌价折算</span>
-        </div>
-      </article>
-
-      <article class="kpi-cell">
+      <article class="kpi-cell is-total">
         <div class="kpi-label">
           <span>累计总 Token</span>
+          <span id="scope-label" class="scope-tag">全部</span>
         </div>
         <div class="kpi-value" id="kpi-total">-</div>
         <div>
@@ -88,34 +94,44 @@
             <div id="bar-cache" class="seg seg-cache" style="width:0%"></div>
             <div id="bar-output" class="seg seg-output" style="width:0%"></div>
           </div>
-          <div class="kpi-sub" style="margin-top:5px;">
+          <div class="kpi-legend" id="kpi-legend">
+            <span><i class="semantic-dot dot-input"></i>输入 <b id="kpi-input">-</b></span>
+            <span><i class="semantic-dot dot-cache"></i>缓存 <b id="kpi-cache">-</b></span>
+            <span><i class="semantic-dot dot-output"></i>输出 <b id="kpi-output">-</b></span>
+          </div>
+          <div class="kpi-sub">
             <span id="kpi-conv-steps">0 对话 · 0 步</span>
+            <span id="kpi-cost-ref" title="按 Gemini 官方牌价折算的估算参考，非实际支出">≈ ¥0.00 估算</span>
           </div>
         </div>
       </article>
 
-      <article class="kpi-cell">
-        <div class="kpi-label">
-          <span class="kpi-label-left"><i class="semantic-dot" style="background:var(--data-input)"></i>新增输入</span>
+      <article class="kpi-cell" title="本地自然日口径，不随上方时间范围变化；模型过滤时只算该模型">
+        <div class="kpi-label"><span>今日 Token</span></div>
+        <div class="kpi-value" id="kpi-today">-</div>
+        <div class="kpi-sub">
+          <span id="kpi-today-delta">较昨日 -</span>
+          <span id="kpi-today-steps">0 步</span>
         </div>
-        <div class="kpi-value" id="kpi-input">-</div>
-        <div class="kpi-sub" id="kpi-input-pct">占总计 -</div>
+      </article>
+
+      <article class="kpi-cell" title="滚动 60 分钟窗口内的实际用量；模型过滤时只算该模型">
+        <div class="kpi-label"><span>最近 1 小时</span></div>
+        <div class="kpi-value" id="kpi-last-hour">-</div>
+        <div class="kpi-sub">
+          <span>Token 用量</span>
+          <span id="kpi-last-hour-steps">0 步</span>
+        </div>
       </article>
 
       <article class="kpi-cell">
         <div class="kpi-label">
-          <span class="kpi-label-left"><i class="semantic-dot" style="background:var(--data-cache)"></i>缓存命中</span>
+          <span class="kpi-label-left"><i class="semantic-dot dot-cache"></i>缓存命中率</span>
         </div>
-        <div class="kpi-value" id="kpi-cache">-</div>
-        <div class="kpi-sub" id="kpi-cache-rate">命中率 -</div>
-      </article>
-
-      <article class="kpi-cell">
-        <div class="kpi-label">
-          <span class="kpi-label-left"><i class="semantic-dot" style="background:var(--data-output)"></i>模型输出</span>
+        <div class="kpi-value" id="kpi-cache-rate">-</div>
+        <div class="kpi-sub">
+          <span id="kpi-cache-detail">缓存 - / 输入侧 -</span>
         </div>
-        <div class="kpi-value" id="kpi-output">-</div>
-        <div class="kpi-sub" id="kpi-output-pct">占总计 -</div>
       </article>
     </section>
 
@@ -127,36 +143,50 @@
         </div>
 
         <div class="trend-tools">
-          <div class="mini-seg" role="group" aria-label="活跃时段折叠">
-            <button type="button" data-trend-trim="all" aria-pressed="true">全部时段</button>
-            <button type="button" data-trend-trim="active" aria-pressed="false">仅活跃</button>
-          </div>
-
           <div class="mini-seg" role="group" aria-label="度量维度切换">
-            <button type="button" data-trend-metric="tokens" aria-pressed="true">按 Token</button>
-            <button type="button" data-trend-metric="cost" aria-pressed="false">按费用 (¥)</button>
+            <button type="button" data-trend-metric="cost" aria-pressed="true" title="按官方牌价折算的估算费用，非实际支出">按费用估算 (¥)</button>
+            <button type="button" data-trend-metric="tokens" aria-pressed="false">按 Token</button>
           </div>
 
-          <div class="mini-seg" role="group" aria-label="趋势显示方式">
-            <button type="button" data-trend-mode="per" aria-pressed="true">分时</button>
-            <button type="button" data-trend-mode="cum" aria-pressed="false">累计</button>
-          </div>
-
-          <div class="chart-legend" id="chart-legend" role="group" aria-label="趋势系列显隐">
-            <button type="button" class="legend-btn" data-series="input" aria-pressed="true" style="--c:#2563eb"><i aria-hidden="true"></i>新增输入</button>
-            <button type="button" class="legend-btn" data-series="cache" aria-pressed="true" style="--c:#059669"><i aria-hidden="true"></i>缓存命中</button>
-            <button type="button" class="legend-btn" data-series="output" aria-pressed="true" style="--c:#d97706"><i aria-hidden="true"></i>模型输出</button>
+          <div class="view-menu-wrap">
+            <button id="view-menu-btn" class="btn" type="button" aria-haspopup="true" aria-expanded="false" title="分时/累计、活跃时段与系列显隐">
+              <span>视图</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6"></path>
+              </svg>
+            </button>
+            <div id="view-menu" class="view-menu" role="menu" aria-label="趋势图视图选项" hidden>
+              <div class="view-menu-group" role="group" aria-label="显示方式">
+                <span class="view-menu-label" aria-hidden="true">显示方式</span>
+                <button type="button" class="menu-item" role="menuitemradio" aria-checked="true" data-trend-mode="per"><span class="menu-radio" aria-hidden="true"></span>分时</button>
+                <button type="button" class="menu-item" role="menuitemradio" aria-checked="false" data-trend-mode="cum"><span class="menu-radio" aria-hidden="true"></span>累计</button>
+              </div>
+              <div class="view-menu-group" role="group" aria-label="时段">
+                <span class="view-menu-label" aria-hidden="true">时段</span>
+                <button type="button" class="menu-item" role="menuitemradio" aria-checked="true" data-trend-trim="all"><span class="menu-radio" aria-hidden="true"></span>全部时段</button>
+                <button type="button" class="menu-item" role="menuitemradio" aria-checked="false" data-trend-trim="active"><span class="menu-radio" aria-hidden="true"></span>仅活跃</button>
+              </div>
+              <div class="view-menu-group" role="group" aria-label="系列显隐">
+                <span class="view-menu-label" aria-hidden="true">系列显隐</span>
+                <span id="chart-legend">
+                  <button type="button" class="menu-item" role="menuitemcheckbox" aria-checked="true" data-series="input"><span class="menu-check" aria-hidden="true"></span><i class="menu-series-dot dot-input" aria-hidden="true"></i>新增输入</button>
+                  <button type="button" class="menu-item" role="menuitemcheckbox" aria-checked="true" data-series="cache"><span class="menu-check" aria-hidden="true"></span><i class="menu-series-dot dot-cache" aria-hidden="true"></i>缓存命中</button>
+                  <button type="button" class="menu-item" role="menuitemcheckbox" aria-checked="true" data-series="output"><span class="menu-check" aria-hidden="true"></span><i class="menu-series-dot dot-output" aria-hidden="true"></i>模型输出</button>
+                </span>
+                <button type="button" class="menu-item" role="menuitemcheckbox" aria-checked="true" data-toggle-avg><span class="menu-check" aria-hidden="true"></span>均值参考线</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
       <div class="models-inline" aria-label="按模型统计与筛选">
         <span class="models-inline-label">模型过滤：</span>
-        <div id="models-list" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"></div>
+        <div id="models-list" class="models-list"></div>
       </div>
 
       <div class="chart-wrap">
-        <div id="trend-chart" class="trend-chart" role="img" aria-label="Token 与费用趋势折线图"></div>
+        <div id="trend-chart" class="trend-chart" role="img" aria-label="Token 与费用估算趋势折线图"></div>
       </div>
     </section>
 
@@ -168,10 +198,10 @@
               所有对话明细
               <span id="list-count" class="unit-pill">0</span>
             </h2>
-            <p class="panel-sub">点击表头排序 · 进度条代表单会话占当前列表总消耗比例</p>
+            <p class="panel-sub">点击行查看会话详情 · 点击表头排序 · 费用为牌价估算参考</p>
           </div>
           <div class="panel-actions">
-            <button id="copy-summary-btn" class="btn" type="button" title="复制当前筛选范围的 Markdown 账单摘要">
+            <button id="copy-summary-btn" class="btn" type="button" title="复制当前筛选范围的 Markdown 汇总">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="9" width="13" height="13" rx="2"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -204,7 +234,7 @@
                 </th>
                 <th scope="col" data-type="string">
                   <button type="button" commandfor="conv-table" command="--sort">
-                    <span>主力模型</span>
+                    <span>模型</span>
                     <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
                   </button>
                 </th>
@@ -216,25 +246,7 @@
                 </th>
                 <th scope="col" data-type="number">
                   <button type="button" commandfor="conv-table" command="--sort">
-                    <span>新增输入</span>
-                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
-                  </button>
-                </th>
-                <th scope="col" data-type="number">
-                  <button type="button" commandfor="conv-table" command="--sort">
-                    <span>缓存命中</span>
-                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
-                  </button>
-                </th>
-                <th scope="col" data-type="number">
-                  <button type="button" commandfor="conv-table" command="--sort">
-                    <span>输出</span>
-                    <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
-                  </button>
-                </th>
-                <th scope="col" data-type="number">
-                  <button type="button" commandfor="conv-table" command="--sort">
-                    <span>命中率</span>
+                    <span>构成 / 命中率</span>
                     <svg class="sort-icon" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6 2.5 10 7.5H2z"></path></svg>
                   </button>
                 </th>
@@ -260,13 +272,41 @@
     </main>
 
     <footer class="page-foot">
-      <span>本地只读 · 数据不出本机 / SSE 每秒推送</span>
+      <span>本地只读 · 数据不出本机 / SSE 实时推送 · 费用为官方牌价估算参考，非实际支出</span>
       <span id="foot-version">antigravity-token-panel</span>
     </footer>
   </div>
 
+  <div id="drawer-scrim" class="drawer-scrim" hidden></div>
+  <aside id="drawer" class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+      <div class="drawer-head-main">
+        <h2 id="drawer-title" class="drawer-title">会话详情</h2>
+        <p id="drawer-meta" class="drawer-meta"></p>
+      </div>
+      <button id="drawer-close" class="btn drawer-close" type="button" aria-label="关闭详情抽屉（Esc）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div id="drawer-body" class="drawer-body">
+      <p class="drawer-loading">加载中…</p>
+    </div>
+    <div class="drawer-foot">
+      <span id="drawer-stale" class="drawer-stale" hidden>
+        数据已更新
+        <button id="drawer-refresh" type="button" class="filter-clear-link">刷新详情</button>
+      </span>
+      <span class="drawer-foot-actions">
+        <button id="drawer-copy-id" class="btn" type="button">复制 ID</button>
+        <button id="drawer-export" class="btn" type="button">导出明细</button>
+      </span>
+    </div>
+  </aside>
+
   <div id="chart-tooltip" class="chart-tooltip" hidden></div>
 
-  <script src="/app.js?v=2.2" defer></script>
+  <script src="/app.js?v=2.2.0" defer></script>
 </body>
 </html>
