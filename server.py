@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 APP_ID = "antigravity-token-panel"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 
 USER_TAG_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
 DEFAULT_PORT = 18920
@@ -47,7 +47,7 @@ TREND_BUCKETS: tuple[tuple[int, str], ...] = (
     (86400_000, "day"),
     (7 * 86400_000, "week"),
 )
-TREND_MAX_POINTS = 48
+TREND_MAX_POINTS = 30  # keep the line chart sparse (<= ~32 points)
 
 # ---------------------------------------------------------------------------
 # Estimated price table: USD per 1,000,000 tokens.
@@ -656,12 +656,78 @@ class TranscriptStore:
         with self._lock:
             for cached in self._cache.values():
                 if cached.data["id"] == conv_id:
+                    steps = []
+                    for step in cached.data["steps"]:
+                        cost = model_cost_usd(
+                            step["model"],
+                            {
+                                "input": step["input_tokens"],
+                                "cache_read": step["cache_read_tokens"],
+                                "output": step["output_tokens"],
+                            },
+                        )
+                        steps.append(
+                            {
+                                **step,
+                                "estimated_cost_usd": round(cost, 6),
+                                "estimated_cost_cny": round(cost * USD_TO_CNY, 6),
+                            }
+                        )
                     return {
                         **summary,
-                        "steps": cached.data["steps"],
+                        "steps": steps,
                         "path": cached.data["path"],
                     }
         return None
+
+    def insights(self) -> dict[str, Any]:
+        """Factual token increments, independent of the range filter.
+
+        Today / yesterday use local calendar days; last_hour is a rolling
+        60-minute window. Token facts only -- no estimated-money fields.
+        by_model lets the frontend follow the model filter.
+        """
+        now = datetime.now().astimezone()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_ms = int(today_start.timestamp() * 1000)
+        yesterday_ms = today_ms - 86400_000
+        last_hour_ms = int(now.timestamp() * 1000) - 3600_000
+
+        def blank() -> dict[str, int]:
+            return {"tokens": 0, "input": 0, "cache": 0, "output": 0, "steps": 0}
+
+        buckets = {"today": blank(), "yesterday": blank(), "last_hour": blank()}
+        by_model: dict[str, dict[str, dict[str, int]]] = {}
+
+        with self._lock:
+            entries = list(self._cache.values())
+        for entry in entries:
+            for step in entry.data.get("steps") or ():
+                ms = step.get("created_ms") or 0
+                if ms <= 0:
+                    continue
+                targets = []
+                if ms >= today_ms:
+                    targets.append("today")
+                elif ms >= yesterday_ms:
+                    targets.append("yesterday")
+                if ms >= last_hour_ms:
+                    targets.append("last_hour")
+                if not targets:
+                    continue
+                model_buckets = by_model.setdefault(
+                    step["model"],
+                    {"today": blank(), "yesterday": blank(), "last_hour": blank()},
+                )
+                for name in targets:
+                    for bucket in (buckets[name], model_buckets[name]):
+                        bucket["tokens"] += step["total_tokens"]
+                        bucket["input"] += step["input_tokens"]
+                        bucket["cache"] += step["cache_read_tokens"]
+                        bucket["output"] += step["output_tokens"]
+                        bucket["steps"] += 1
+
+        return {**buckets, "by_model": by_model}
 
     def trend(self, min_ms: int = 0) -> dict[str, Any]:
         rows: list[tuple[int, int, int, int]] = []
@@ -775,10 +841,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "port": self.app_port,
             },
             "min_ms": min_ms,
-            "fingerprint": fingerprint,
+            "fingerprint": f"{fingerprint}|m={int(time.time() // 60)}",
             "overview": compute_overview(conversations),
             "conversations": conversations,
             "trend": self.store.trend(min_ms=min_ms),
+            "insights": self.store.insights(),
         }
         if selected_id:
             payload["selected"] = self.store.get_detail(
